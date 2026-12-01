@@ -667,6 +667,20 @@ static int add_sensor (int dev_num, int catalog_index, int mode)
                                         sysfs_path, scale, dev_num);
                         }
                 }
+
+		/*
+		 * No in_<type>_scale and no channel scale: some drivers (ChromeOS
+		 * EC sensors) offer only the device-wide "scale" attribute. Without
+		 * it every reading would be off by that factor.
+		 */
+		if (sensor[s].scale == 1) {
+			sprintf(sysfs_path, BASE_PATH "scale", dev_num);
+			if (!sysfs_read_float(sysfs_path, &scale)) {
+				sensor[s].scale = scale;
+				ALOGV("Scale path:%s scale:%g dev_num:%d\n",
+				      sysfs_path, scale, dev_num);
+			}
+		}
         }
 
         /* Set default scaling - if num_channels is zero, we have one channel */
