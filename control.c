@@ -822,6 +822,29 @@ static float select_closest_available_rate(int s, float requested_rate)
 	}
 }
 
+/*
+ * Devices with a hardware FIFO (cros-ec's sensor FIFO and others with a
+ * buffer/hwfifo_timeout attribute) hold samples until that timeout expires or the
+ * FIFO fills; at 0 the hub picks its own interval, seconds on the ChromeOS EC. This
+ * HAL does not batch (no FIFO declared), so ask for every sample one sampling period
+ * after it was taken.
+ */
+static void set_hwfifo_timeout (int dev_num, float rate)
+{
+	char path[PATH_MAX];
+
+	if (rate <= 0)
+		return;
+
+	snprintf(path, sizeof(path), BASE_PATH "buffer/hwfifo_timeout", dev_num);
+	if (access(path, F_OK))
+		return;
+
+	if (sysfs_write_float(path, 1.0f / rate) < 0)
+		ALOGW("Cannot set the hardware FIFO timeout of iio device %d\n", dev_num);
+}
+
+
 static int sensor_set_rate (int s, float requested_rate)
 {
 	/* Set the rate at which a specific sensor should report events. See Android sensors.h for indication on sensor trigger modes */
@@ -929,6 +952,8 @@ static int sensor_set_rate (int s, float requested_rate)
 		for (n=0; n<sensor_count; n++)
 			if (sensor[n].dev_num == dev_num && n != s && sensor[n].num_channels)
 				sensor[n].sampling_rate = arb_sampling_rate;
+
+	set_hwfifo_timeout(dev_num, arb_sampling_rate);
 
 	/* If the desired rate is already active we're all set */
 	if (arb_sampling_rate == cur_sampling_rate)
