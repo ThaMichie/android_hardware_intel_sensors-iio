@@ -1227,6 +1227,46 @@ static void stamp_reports (int dev_num, int64_t ts)
 }
 
 
+/*
+ * IIO devices stamp their samples with the clock named in their
+ * current_timestamp_clock attribute. That was CLOCK_REALTIME before the
+ * attribute existed and still is the default, but drivers such as cros-ec's
+ * sensor ring stamp with CLOCK_BOOTTIME. Android wants CLOCK_BOOTTIME, so
+ * convert according to the device's own clock instead of assuming realtime.
+ */
+static int64_t iio_ts_to_boot (int dev_num, int64_t ts)
+{
+	static int ts_clock[MAX_DEVICES];	/* 0 unread, 1 realtime, 2 boottime, 3 monotonic */
+	char path[PATH_MAX];
+	char name[32] = "";
+
+	if (dev_num < 0 || dev_num >= MAX_DEVICES)
+		return ts + get_timestamp_boot() - get_timestamp_realtime();
+
+	if (!ts_clock[dev_num]) {
+		snprintf(path, sizeof(path), BASE_PATH "current_timestamp_clock", dev_num);
+		ts_clock[dev_num] = 1;
+		if (sysfs_read_str(path, name, sizeof(name)) > 0) {
+			if (!strncmp(name, "boottime", 8))
+				ts_clock[dev_num] = 2;
+			else if (!strncmp(name, "monotonic", 9) && strncmp(name, "monotonic_raw", 13))
+				ts_clock[dev_num] = 3;
+		}
+		ALOGI("iio device %d timestamps: %s\n", dev_num,
+		      ts_clock[dev_num] == 2 ? "boottime" :
+		      ts_clock[dev_num] == 3 ? "monotonic" : "realtime");
+	}
+
+	switch (ts_clock[dev_num]) {
+	case 2:
+		return ts;
+	case 3:
+		return ts + get_timestamp_boot() - get_timestamp_monotonic();
+	default:
+		return ts + get_timestamp_boot() - get_timestamp_realtime();
+	}
+}
+
 static int integrate_device_report_from_dev(int dev_num, int fd)
 {
 	int len;
@@ -1238,7 +1278,6 @@ static int integrate_device_report_from_dev(int dev_num, int fd)
 	int size;
 	int64_t ts = 0;
 	int ts_offset = 0;	/* Offset of iio timestamp, if provided */
-	int64_t boot_to_rt_delta;
 
 	/* There's an incoming report on the specified iio device char dev fd */
 	if (fd == -1) {
@@ -1314,9 +1353,7 @@ static int integrate_device_report_from_dev(int dev_num, int fd)
 
 	ALOGV("Driver timestamp on iio device %d: ts=%jd\n", dev_num, ts);
 
-	boot_to_rt_delta = get_timestamp_boot() - get_timestamp_realtime();
-
-	stamp_reports(dev_num, ts + boot_to_rt_delta);
+	stamp_reports(dev_num, iio_ts_to_boot(dev_num, ts));
 
 	return 0;
 }
@@ -1327,7 +1364,6 @@ static int integrate_device_report_from_event(int dev_num, int fd)
 	int len, s;
 	int64_t ts;
 	struct iio_event_data event;
-	int64_t boot_to_rt_delta = get_timestamp_boot() - get_timestamp_realtime();
 
 	/* There's an incoming report on the specified iio device char dev fd */
 	if (fd == -1) {
@@ -1344,7 +1380,7 @@ static int integrate_device_report_from_event(int dev_num, int fd)
 		return -1;
 	}
 
-	ts = event.timestamp + boot_to_rt_delta;
+	ts = iio_ts_to_boot(dev_num, event.timestamp);
 
 	ALOGV("Read event %lld from fd %d of iio device %d - ts %jd\n", event.id, fd, dev_num, ts);
 
