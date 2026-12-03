@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <fcntl.h>
+#include <unistd.h>
 #include <pthread.h>
 #include <time.h>
 #include <math.h>
@@ -129,10 +130,39 @@ static int enable_buffer (int dev_num, int enabled)
 }
 
 
+/*
+ * Buffered IIO devices that fill their buffer without a trigger (cros-ec's sensor
+ * FIFO, devices on a hardware FIFO) have no trigger/ directory: writing
+ * current_trigger fails and is not needed, their buffer runs on its own.
+ */
+static int device_has_trigger (int dev_num)
+{
+	static signed char has_trigger[MAX_DEVICES];	/* 0 unknown, 1 yes, -1 no */
+	char path[PATH_MAX];
+
+	if (dev_num < 0 || dev_num >= MAX_DEVICES)
+		return 1;
+
+	if (!has_trigger[dev_num]) {
+		snprintf(path, sizeof(path), BASE_PATH "trigger", dev_num);
+		has_trigger[dev_num] = access(path, F_OK) ? -1 : 1;
+		if (has_trigger[dev_num] < 0)
+			ALOGI("iio device %d has no trigger, its buffer runs without one\n", dev_num);
+	}
+
+	return has_trigger[dev_num] > 0;
+}
+
+
 static int setup_trigger (int s, const char* trigger_val)
 {
 	char sysfs_path[PATH_MAX];
 	int ret = -1, attempts = 5;
+
+	if (!device_has_trigger(sensor[s].dev_num)) {
+		sensor[s].selected_trigger = trigger_val;
+		return 0;
+	}
 
 	sprintf(sysfs_path, TRIGGER_PATH, sensor[s].dev_num);
 
