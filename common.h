@@ -27,6 +27,14 @@
 #define MAX_EVENTS	2	/* We can handle as many events per channel */
 #define MAX_TRIGGERS	8	/* Check for triggers 0 to MAX_TRIGGERS-1 */
 
+/*
+ * Proximity with near levels: far again below this share of the high near level or
+ * above this multiple of the low one, and the distance reported for far (cm)
+ */
+#define PROXIMITY_FAR_RATIO	0.8f
+#define PROXIMITY_FAR_LOW_RATIO	1.5f
+#define PROXIMITY_FAR_DISTANCE	5.0f
+
 #define DEV_FILE_PATH		"/dev/iio:device%d"
 #define BASE_PATH		"/sys/bus/iio/devices/iio:device%d/"
 #define TRIGGER_FILE_PATH	"/sys/bus/iio/devices/trigger%d/name"
@@ -182,6 +190,16 @@ typedef struct
 	float max_range;
 	float resolution;
 	float power;
+
+	/*
+	 * Proximity as near or far, in raw units after scale: an object is near at or
+	 * above near_level, or at or below near_low_level; far again below far_level
+	 * and above far_low_level (hysteresis). 0: not set.
+	 */
+	float near_level;
+	float far_level;
+	float near_low_level;
+	float far_low_level;
 
 	/*
 	 * Currently active trigger - either a pointer to the initial (default) trigger name buffer, or a pointer to the motion trigger name buffer,

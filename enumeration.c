@@ -730,6 +730,37 @@ static int add_sensor (int dev_num, int catalog_index, int mode)
 			sensor[s].channel[0].opt_scale = opt_scale;
         }
 
+	/*
+	 * Proximity sensors that measure reflected light or sound report unit-less
+	 * counts, higher when an object is closer (IIO ABI, in_proximity_raw). With a
+	 * near level, report them as Android's binary proximity sensors do: 0 when an
+	 * object is near, the maximum range when not (as iio-sensor-proxy does with
+	 * the PROXIMITY_NEAR_LEVEL udev property).
+	 */
+	if (sensor_type == SENSOR_TYPE_PROXIMITY &&
+	    !sensor_get_fl_prop(s, "near_level", &sensor[s].near_level) &&
+	    sensor[s].near_level > 0) {
+		if (sensor_get_fl_prop(s, "far_level", &sensor[s].far_level) ||
+		    sensor[s].far_level <= 0 || sensor[s].far_level > sensor[s].near_level)
+			sensor[s].far_level = sensor[s].near_level * PROXIMITY_FAR_RATIO;
+		if (sensor_get_fl_prop(s, "max_range", &sensor[s].max_range) ||
+		    sensor[s].max_range <= 0)
+			sensor[s].max_range = PROXIMITY_FAR_DISTANCE;
+		if (sensor_get_fl_prop(s, "near_low_level", &sensor[s].near_low_level) ||
+		    sensor[s].near_low_level <= 0 || sensor[s].near_low_level >= sensor[s].far_level)
+			sensor[s].near_low_level = 0;
+		if (sensor[s].near_low_level > 0 &&
+		    (sensor_get_fl_prop(s, "far_low_level", &sensor[s].far_low_level) ||
+		     sensor[s].far_low_level < sensor[s].near_low_level ||
+		     sensor[s].far_low_level >= sensor[s].far_level))
+			sensor[s].far_low_level = sensor[s].near_low_level * PROXIMITY_FAR_LOW_RATIO;
+		/* Two values only: near (0) and far (max_range) */
+		sensor[s].resolution = sensor[s].max_range;
+		ALOGI("Proximity sensor %d: near at %g (or at %g and below), far between %g and %g, far reports %g cm\n",
+		      s, sensor[s].near_level, sensor[s].near_low_level, sensor[s].far_low_level,
+		      sensor[s].far_level, sensor[s].max_range);
+	}
+
 	populate_descriptors(s, sensor_type);
 
 	if (sensor[s].internal_name[0] == '\0') {

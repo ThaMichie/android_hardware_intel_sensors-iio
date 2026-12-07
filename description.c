@@ -70,6 +70,21 @@
  * ro.vendor.iio.illuminance.power = .001
  * ro.vendor.iio.illuminance.illumincalib = 7400
  *
+ * Proximity sensors that report unit-less counts (higher when an object is
+ * closer) become binary near/far sensors with a near level, in raw units after
+ * scale; far_level (default 0.8 x near_level) gives hysteresis, max_range the
+ * distance reported for far (default 5 cm):
+ *
+ * ro.vendor.iio.proximity.near_level = 400
+ * ro.vendor.iio.proximity.far_level = 300
+ *
+ * Some sensors also read far below their idle level when an object covers them
+ * (the reflection the idle level comes from is blocked). near_low_level makes
+ * that near too; far_low_level (default 1.5 x near_low_level) is its hysteresis:
+ *
+ * ro.vendor.iio.proximity.near_low_level = 20
+ * ro.vendor.iio.proximity.far_low_level = 30
+ *
  * There's a 'opt_scale' specifier, documented as follows:
  *
  *  This adds support for a scaling factor that can be expressed

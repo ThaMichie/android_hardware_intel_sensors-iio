@@ -366,6 +366,26 @@ static int finalize_sample_default (int s, sensors_event_t* data)
 			break;
 
 		case SENSOR_TYPE_PROXIMITY:
+			if (sensor[s].near_level > 0) {
+				float prev = sensor[s].prev_val.data;
+				float v = data->data[0];
+				int low = sensor[s].near_low_level > 0;
+
+				if (v >= sensor[s].near_level || (low && v <= sensor[s].near_low_level))
+					data->data[0] = 0;
+				else if ((v < sensor[s].far_level && (!low || v > sensor[s].far_low_level)) ||
+					 prev < 0)
+					data->data[0] = sensor[s].max_range;
+				else	/* between the levels: keep the last state */
+					data->data[0] = prev;
+
+				/* On change: drop the sample if the state is the same */
+				if (data->data[0] == prev)
+					return 0;
+
+				sensor[s].prev_val.data = data->data[0];
+				break;
+			}
 			/*
 			 * See iio spec for in_proximity* - depending on the device
 			 * this value is either in meters either unit-less and cannot
