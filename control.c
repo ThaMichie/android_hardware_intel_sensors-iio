@@ -781,6 +781,31 @@ static float get_group_max_sampling_rate (int s)
 
 extern float sensor_get_max_freq (int s);
 
+/*
+ * ChromeOS EC sensors (cros-ec-sensors-core) list their sampling_frequency_available
+ * as "0 min max": 0 turns the sensor off in the EC, and the EC accepts any rate from
+ * min to max (it rounds to its own timer). That list is a range, not three rates.
+ */
+static int is_rate_range (int s)
+{
+	return sensor[s].avail_freqs_count == 3 && sensor[s].avail_freqs[0] == 0 &&
+	       sensor[s].avail_freqs[1] > 0 && sensor[s].avail_freqs[1] < sensor[s].avail_freqs[2];
+}
+
+/* Write a sampling rate to the sensor's own attribute, else to the device-wide one */
+static void write_sampling_rate (int s, float rate)
+{
+	char path[PATH_MAX];
+	float cur;
+
+	sprintf(path, SENSOR_SAMPLING_PATH, sensor[s].dev_num, sensor_catalog[sensor[s].catalog_index].tag);
+	if (sysfs_read_float(path, &cur) == -1)
+		sprintf(path, DEVICE_SAMPLING_PATH, sensor[s].dev_num);
+
+	if (sysfs_write_float(path, rate) < 0)
+		ALOGW("Cannot set the sampling rate of %s to %g\n", sensor[s].friendly_name, rate);
+}
+
 static float select_closest_available_rate(int s, float requested_rate)
 {
 	float sr;
@@ -790,6 +815,23 @@ static float select_closest_available_rate(int s, float requested_rate)
 
 	if (!sensor[s].avail_freqs_count)
 		return requested_rate;
+
+	/*
+	 * A range: clamp the request into it. Walking it as a list jumped to the next
+	 * listed value, the maximum: a 15 Hz request ran the accelerometer at 400 Hz.
+	 */
+	if (is_rate_range(s)) {
+		float lo = sensor[s].avail_freqs[1];
+		float hi = sensor[s].avail_freqs[2];
+
+		if (hi > max_rate_from_prop)
+			hi = max_rate_from_prop;
+		if (requested_rate < lo)
+			return lo;
+		if (requested_rate > hi)
+			return hi;
+		return requested_rate;
+	}
 
 	for (j = 0; j < sensor[s].avail_freqs_count; j++) {
 
@@ -899,6 +941,14 @@ static int sensor_set_rate (int s, float requested_rate)
 			pthread_cond_signal(&thread_release_cond[s]); /* Wake up thread so the new sampling rate gets used */
 		return 0;
 	}
+
+	/*
+	 * A range-rate (EC) device nobody uses stays at rate 0 (see sensor_activate): keep
+	 * the request for the next enable, but don't write it. Otherwise re-arbitration
+	 * after a virtual sensor stops (reapply_sampling_rates) sets its base going again.
+	 */
+	if (is_rate_range(s) && !poll_sensors_per_dev[dev_num] && !trig_sensors_per_dev[dev_num])
+		return 0;
 
 	sprintf(sysfs_path, SENSOR_SAMPLING_PATH, dev_num, prefix);
 
@@ -1072,6 +1122,21 @@ int sensor_activate (int s, int enabled, int from_virtual)
 	if (enabled)
 		setup_noise_filtering(s);	/* Initialize filtering data if required */
 
+	/*
+	 * A range-rate (EC) device was set to 0 when its last sensor stopped (below), so
+	 * give it the requested rate again: trigger-mode sensors through the usual rate
+	 * arbitration, poll-mode ones (read on demand) directly, as the EC only refreshes
+	 * their value at that rate.
+	 */
+	if (enabled && is_rate_range(s)) {
+		float rate = sensor[s].requested_rate > 0 ? sensor[s].requested_rate : sensor[s].avail_freqs[1];
+
+		if (sensor[s].mode == MODE_TRIGGER)
+			sensor_set_rate(s, rate);
+		else
+			write_sampling_rate(s, select_closest_available_rate(s, rate));
+	}
+
 	if (sensor[s].mode == MODE_TRIGGER) {
 
 		/* Stop sampling */
@@ -1129,6 +1194,24 @@ int sensor_activate (int s, int enabled, int from_virtual)
 
 		/* Release any filtering data we may have accumulated */
 		release_noise_filtering_data(s);
+
+		/*
+		 * Nobody uses this device any more: on a range-rate (EC) device, rate 0 turns
+		 * the sensor off. Without it the EC kept sampling and sending FIFO events with
+		 * no listener (light and proximity at 50 Hz, the EC interrupt at ~32/s with the
+		 * screen off).
+		 */
+		if (is_rate_range(s) && !poll_sensors_per_dev[dev_num] && !trig_sensors_per_dev[dev_num]) {
+			write_sampling_rate(s, 0);
+			/*
+			 * An EC can keep a sensor sampling for itself (Pixel C: the accelerometer
+			 * for its tap gesture) and still raises its FIFO interrupt every hardware
+			 * FIFO timeout, last set for the departed listener (10 ms after a fast
+			 * one: 100 interrupts a second with nobody listening). Make it long; the
+			 * next enable sets it from the new rate again.
+			 */
+			set_hwfifo_timeout(dev_num, 1.0f / 60);
+		}
 
 		/* Reevaluate sampling rates of linked sensors */
 		reapply_sampling_rates(s);
