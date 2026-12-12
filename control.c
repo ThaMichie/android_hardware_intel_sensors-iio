@@ -868,8 +868,12 @@ static float select_closest_available_rate(int s, float requested_rate)
  * Devices with a hardware FIFO (cros-ec's sensor FIFO and others with a
  * buffer/hwfifo_timeout attribute) hold samples until that timeout expires or the
  * FIFO fills; at 0 the hub picks its own interval, seconds on the ChromeOS EC. This
- * HAL does not batch (no FIFO declared), so ask for every sample one sampling period
- * after it was taken.
+ * HAL does not batch (no FIFO declared), so ask for every sample within half a sampling
+ * period of it being taken. The timeout is also how often the ChromeOS EC wakes to drain
+ * the sensor FIFO, and the kernel stamps each sample with that wake time: at one full
+ * period, a sensor whose own clock runs a little slow (25 Hz ones deliver 24.1-24.4 Hz)
+ * sees a wake with no new sample now and then, and that sample's interval shows as two
+ * periods (CTS gap limit 1.8). At half a period the worst interval is about 1.5 periods.
  */
 static void set_hwfifo_timeout (int dev_num, float rate)
 {
@@ -882,7 +886,7 @@ static void set_hwfifo_timeout (int dev_num, float rate)
 	if (access(path, F_OK))
 		return;
 
-	if (sysfs_write_float(path, 1.0f / rate) < 0)
+	if (sysfs_write_float(path, 0.5f / rate) < 0)
 		ALOGW("Cannot set the hardware FIFO timeout of iio device %d\n", dev_num);
 }
 
@@ -1210,7 +1214,7 @@ int sensor_activate (int s, int enabled, int from_virtual)
 			 * one: 100 interrupts a second with nobody listening). Make it long; the
 			 * next enable sets it from the new rate again.
 			 */
-			set_hwfifo_timeout(dev_num, 1.0f / 60);
+			set_hwfifo_timeout(dev_num, 1.0f / 120);	/* half of 120 s: 60 s */
 		}
 
 		/* Reevaluate sampling rates of linked sensors */
