@@ -19,6 +19,36 @@
 
 #include "common.h"
 
+#include <fcntl.h>
+#include <stdio.h>
+#include <unistd.h>
+
+/*
+ * Saved calibration lives in /data/vendor/sensors, which init creates for the system
+ * user; the HAL only creates and rewrites its files there, owner read/write only.
+ */
+#define CALIBRATION_DIR "/data/vendor/sensors/"
+
+static inline int calibration_open_write (const char* path)
+{
+	return open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+}
+
+static inline FILE* calibration_fopen_write (const char* path)
+{
+	int fd = calibration_open_write(path);
+	FILE* f;
+
+	if (fd < 0)
+		return NULL;
+
+	f = fdopen(fd, "w");
+	if (f == NULL)
+		close(fd);
+
+	return f;
+}
+
 #define MAGN_DS_SIZE 32
 
 

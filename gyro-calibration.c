@@ -26,7 +26,7 @@
 /* Gyro defines */
 #define GYRO_MAX_ERR 0.05
 #define GYRO_DS_SIZE 100
-#define GYRO_CALIBRATION_PATH "/data/gyro.conf"
+#define GYRO_CALIBRATION_PATH CALIBRATION_DIR "gyro.conf"
 #define GYRO_CAL_VERSION 1.0
 
 
@@ -80,7 +80,7 @@ void gyro_store_data (int s)
 	if (cal_data == NULL)
 		return;
 
-	data_file = fopen (GYRO_CALIBRATION_PATH, "w");
+	data_file = calibration_fopen_write(GYRO_CALIBRATION_PATH);
 
 	if (data_file == NULL)
 		return;

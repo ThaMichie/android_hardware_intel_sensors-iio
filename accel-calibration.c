@@ -33,7 +33,7 @@ static float bucket_center[BUCKET_COUNT] = { -9.8, 0, 9.8 };	/* The spots we are
 
 #define ACCEL_CALIB_DATA_VERSION	1			/* Update this whenever the stored data structure changes */
 
-#define ACCEL_CALIBRATION_PATH    "/data/accel.conf"		/* Location of saved calibration data */
+#define ACCEL_CALIBRATION_PATH    CALIBRATION_DIR "accel.conf"		/* Location of saved calibration data */
 
 #define REFRESH_INTERVAL	1000*1000*1000			/* Recompute bias estimation every second */
 
@@ -211,7 +211,7 @@ void accel_cal_store (int s)
 	if (cal_data == NULL)
 		return;
 
-	fd = open(ACCEL_CALIBRATION_PATH, O_WRONLY | O_TRUNC | O_CREAT, S_IRUSR);
+	fd = calibration_open_write(ACCEL_CALIBRATION_PATH);
 
 	if (fd != -1) {
 		write(fd, cal_data, sizeof(accel_cal_t));

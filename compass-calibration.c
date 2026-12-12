@@ -24,7 +24,7 @@
 
 
 /* Compass defines */
-#define COMPASS_CALIBRATION_PATH    "/data/compass.conf"
+#define COMPASS_CALIBRATION_PATH    CALIBRATION_DIR "compass.conf"
 #define EPSILON                     0.000000001
 
 #define MAGNETIC_LOW                960 /* 31 micro tesla squared */
@@ -539,7 +539,7 @@ void compass_read_data (int s)
 
 void compass_store_data (int s)
 {
-    FILE* data_file = fopen (COMPASS_CALIBRATION_PATH, "w");
+    FILE* data_file = calibration_fopen_write(COMPASS_CALIBRATION_PATH);
 
     compass_store_result(data_file, &sensor[s]);
 
